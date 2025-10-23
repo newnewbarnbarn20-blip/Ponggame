@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>간단 탁구 게임 (Pong)</title>
+    <style>
+        /* 폰트 및 배경 설정 */
+        @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+        
+        body {
+            font-family: 'Jua', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #0d1117; /* Dark background */
+            color: #ffffff;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        /* 게임 컨테이너 스타일링 */
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 800px; /* 최대 너비 제한 */
+            box-shadow: 0 4px 20px rgba(0, 255, 100, 0.4);
+            border: 4px solid #00ff64;
+            border-radius: 12px;
+            padding: 10px;
+            background-color: #161b22;
+        }
+
+        h1 {
+            color: #00ff64;
+            margin-bottom: 10px;
+            font-size: 2rem;
+        }
+
+        #gameCanvas {
+            border: 2px solid #00ff64;
+            background-color: #010409;
+            cursor: none; /* 게임 중 커서 숨기기 */
+            touch-action: none; /* 터치 스크롤 방지 */
+            border-radius: 8px;
+            width: 100%; /* 너비 100% 사용 */
+            max-height: 75vh; /* 최대 높이 설정 */
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 15px;
+        }
+
+        .action-button {
+            padding: 10px 20px;
+            font-size: 1rem;
+            font-family: 'Jua', sans-serif;
+            background: linear-gradient(145deg, #00e65b, #00b348);
+            color: #010409;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 6px #007d32;
+            transition: all 0.1s ease;
+            outline: none;
+        }
+
+        .action-button:active {
+            box-shadow: 0 2px #007d32;
+            transform: translateY(4px);
+        }
+
+        .message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.9);
+            border: 3px solid #00ff64;
+            border-radius: 10px;
+            padding: 20px 40px;
+            text-align: center;
+            box-shadow: 0 0 30px rgba(0, 255, 100, 0.6);
+            z-index: 100;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+
+        .message-box.visible {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .message-box h2 {
+            color: #ffcc00;
+            margin-bottom: 10px;
+        }
+
+        .message-box p {
+            font-size: 1.1rem;
+            margin-bottom: 20px;
+        }
+
+        /* 모바일 최적화 */
+        @media (max-width: 600px) {
+            .game-container {
+                padding: 5px;
+            }
+            h1 {
+                font-size: 1.5rem;
+            }
+            .action-button {
+                padding: 8px 15px;
+                font-size: 0.9rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <h1>🚀 7가지 아이템 탁구 (Pong) 🚀</h1>
+        <canvas id="gameCanvas"></canvas>
+        <div class="controls">
+            <button id="startButton" class="action-button">게임 시작 / 재시작</button>
+        </div>
+        <p style="margin-top: 10px; font-size: 0.9rem; color: #aaa;">
+            조작 방법: 마우스 포인터(PC) 또는 터치(모바일)를 캔버스 위에서 움직여 패들을 조작하세요.
+        </p>
+    </div>
+
+    <div id="messageBox" class="message-box">
+        <h2 id="messageTitle"></h2>
+        <p id="messageText"></p>
+        <button id="closeMessageButton" class="action-button">확인</button>
+    </div>
+
+    <script>
+        // 상수 정의
+        const MAX_SCORE = 10;
+        const CPU_LEVEL = 0.1; // CPU 난이도 (낮을수록 쉬움)
+        const CPU_FAST_LEVEL = 0.2; // CPU 가속 레벨 (공이 빠를 때)
+
+        // 아이템 상수 정의
+        const POWER_UP_TYPES = {
+            PADDLE_ENLARGE: { color: "CYAN", duration: 5000, effect: "PADDLE_ENLARGE", symbol: "E" }, // 5초: 패들 1.5배 확대 (USER)
+            BALL_SLOW: { color: "MAGENTA", duration: 6000, effect: "BALL_SLOW", symbol: "S" },       // 6초: 공 속도 50% 감소 (USER)
+            MULTI_BALL: { color: "YELLOW", duration: 0, effect: "MULTI_BALL", symbol: "M" },         // 즉시: 공 3개로 복제 (USER)
+            CPU_STUN: { color: "RED", duration: 1000, effect: "CPU_STUN", symbol: "T" },             // 1초: CPU 패들 멈춤 (USER)
+            BALL_FAST: { color: "ORANGE", duration: 0, effect: "BALL_FAST", symbol: "F" },           // 즉시: 공 속도 1.5배 증가 (USER)
+            DEFENDER: { color: "BLUE", duration: -1, effect: "DEFENDER", symbol: "D" },              // 무한: 1회 방패 (USER)
+            CPU_SHRINK: { color: "GREEN", duration: 5000, effect: "CPU_SHRINK", symbol: "G" }        // 5초: CPU 패들 50% 축소 (USER)
+        };
+        const POWER_UP_SPAWN_INTERVAL = 12000; // 12초마다 아이템 스폰 시도
+        const POWER_UP_TIMEOUT = 8000; // 아이템은 8초 후 자동 소멸
+
+        // 캔버스 및 컨텍스트
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        
+        // 메시지 박스 요소
+        const messageBox = document.getElementById('messageBox');
+        const messageTitle = document.getElementById('messageTitle');
+        const messageText = document.getElementById('messageText');
+        const closeMessageButton = document.getElementById('closeMessageButton');
+
+        // 게임 상태 변수
+        let animationFrameId;
+        let gameRunning = false;
+        let lastTime = 0;
+        const TARGET_FPS = 60;
+        const FRAME_DURATION = 1000 / TARGET_FPS;
+
+        // 아이템 관련 변수
+        let powerUps = []; // 현재 활성화된 아이템 배열
+        let powerUpSpawnTimer = POWER_UP_SPAWN_INTERVAL;
+
+        // 캔버스 중앙에 표시되는 임시 알림
+        let notification = {
+            text: "",
+            duration: 0,
+            startTime: 0
+        };
+
+        // 게임 요소 객체
+        let user, cpu, balls, net; // 'ball' 대신 'balls' 배열 사용
+        let cpuStunTimer = null; // CPU 기절 타이머
+
+        // 캔버스 크기 조정 함수 (반응형 지원)
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            // 캔버스의 너비를 컨테이너 너비에 맞춥니다.
+            const containerWidth = container.clientWidth - 20; // 패딩 고려
+            
+            // 캔버스의 기본 비율을 4:3으로 설정합니다.
+            const ratio = 3 / 4;
+            let width = containerWidth;
+            let height = containerWidth * ratio;
+
+            // 최소 및 최대 크기 제한
+            width = Math.max(300, Math.min(800, width));
+            height = width * ratio;
+            
+            canvas.width = width;
+            canvas.height = height;
+            
+            // 요소 위치 재설정
+            initGameObjects();
+            
+            // 캔버스가 리사이즈되면 게임을 다시 그립니다.
+            if (!gameRunning) {
+                draw();
+            }
+        }
+        
+        // 공 객체 생성 헬퍼 함수
+        function createBall(speed, initialDirectionX) {
+            const ballRadius = Math.max(5, canvas.height * 0.015);
+            const dirX = initialDirectionX !== undefined ? initialDirectionX : (Math.random() > 0.5 ? 1 : -1);
+
+            return {
+                x: canvas.width / 2,
+                y: canvas.height / 2,
+                radius: ballRadius,
+                speed: speed,
+                velocityX: speed * dirX,
+                velocityY: speed * (Math.random() > 0.5 ? 1 : -1),
+                color: "WHITE",
+                isSlowed: false,
+                isFast: false // 가속 상태 추적
+            };
+        }
+
+        // 게임 요소 초기화
+        function initGameObjects() {
+            const paddleHeight = Math.max(50, canvas.height * 0.15);
+            const paddleWidth = Math.max(5, canvas.width * 0.015);
+            const initialBallSpeed = Math.max(4, canvas.width * 0.006);
+
+            user = {
+                x: paddleWidth,
+                y: (canvas.height - paddleHeight) / 2,
+                width: paddleWidth,
+                height: paddleHeight,
+                score: 0,
+                color: "LIME",
+                // 아이템 관련 속성
+                originalHeight: paddleHeight,
+                effectTimer: null, // PADDLE_ENLARGE/BALL_SLOW 타이머
+                hasDefender: false // DEFENDER 아이템 상태
+            };
+
+            cpu = {
+                x: canvas.width - paddleWidth * 2,
+                y: (canvas.height - paddleHeight) / 2,
+                width: paddleWidth,
+                height: paddleHeight,
+                score: 0,
+                color: "YELLOW",
+                // 아이템 관련 속성
+                originalHeight: paddleHeight,
+                isStunned: false, // CPU_STUN 상태
+                shrinkTimer: null // CPU_SHRINK 타이머
+            };
+            
+            // 기존 타이머 클리어
+            if (user.effectTimer) clearTimeout(user.effectTimer);
+            if (cpu.shrinkTimer) clearTimeout(cpu.shrinkTimer);
+            if (cpuStunTimer) clearTimeout(cpuStunTimer);
+
+            net = {
+                x: (canvas.width - 2) / 2,
+                y: 0,
+                width: 2,
+                height: 10,
+                color: "GRAY"
+            };
+            
+            // 공 객체를 배열로 초기화 (1개)
+            balls = [createBall(initialBallSpeed, Math.random() > 0.5 ? 1 : -1)];
+            
+            // 아이템 관련 초기화
+            powerUps = [];
+            powerUpSpawnTimer = POWER_UP_SPAWN_INTERVAL;
+            notification.duration = 0;
+        }
+
+        // 아이템 효과 해제
+        function clearPowerUpEffect(type) {
+            switch (type) {
+                case "PADDLE_ENLARGE":
+                    user.height = user.originalHeight;
+                    break;
+                case "BALL_SLOW":
+                    balls.forEach(b => b.isSlowed = false);
+                    break;
+                case "CPU_STUN":
+                    cpu.isStunned = false;
+                    break;
+                case "CPU_SHRINK":
+                    cpu.height = cpu.originalHeight;
+                    break;
+                case "BALL_FAST":
+                    // MULTI_BALL 때문에 모든 볼의 FAST 상태를 명시적으로 해제할 필요가 있습니다.
+                    balls.forEach(b => b.isFast = false);
+                    break;
+            }
+        }
+
+        // 공 위치 초기화 및 점수 부여
+        function resetBall(winner) {
+            const initialSpeed = Math.max(4, canvas.width * 0.006);
+            
+            // 점수가 나면 모든 아이템 효과 초기화 및 제거
+            clearTimeout(user.effectTimer);
+            user.effectTimer = null;
+            clearPowerUpEffect("PADDLE_ENLARGE");
+            clearPowerUpEffect("BALL_SLOW");
+            
+            clearTimeout(cpu.shrinkTimer);
+            cpu.shrinkTimer = null;
+            clearPowerUpEffect("CPU_SHRINK");
+
+            clearTimeout(cpuStunTimer);
+            cpu.isStunned = false;
+            
+            // 공 가속 효과 해제 (새 게임을 위한)
+            clearPowerUpEffect("BALL_FAST");
+
+            // 디펜더 초기화
+            user.hasDefender = false;
+
+            // 모든 아이템 및 볼 초기화
+            powerUps = []; 
+            powerUpSpawnTimer = POWER_UP_SPAWN_INTERVAL;
+            notification.duration = 0; // 알림 지우기
+
+            // 새 볼 하나 생성 및 시작 방향 설정
+            balls = [createBall(initialSpeed, winner === 'CPU' ? -1 : 1)];
+
+            // 게임 재개 대기 (잠시 멈춤)
+            gameRunning = false;
+            
+            // 게임 재시작 메시지 표시
+            showGameMessage(
+                "점수!", 
+                `${winner === 'USER' ? '플레이어' : 'CPU'} 득점! 다시 시작하려면 캔버스를 클릭/터치하세요.`,
+                false
+            );
+        }
+
+        // 충돌 감지 함수
+        function collision(b, p) {
+            // b: 공 (ball), p: 패들 (paddle)
+            p.top = p.y;
+            p.bottom = p.y + p.height;
+            p.left = p.x;
+            p.right = p.x + p.width;
+
+            b.top = b.y - b.radius;
+            b.bottom = b.y + b.radius;
+            b.left = b.x - b.radius;
+            b.right = b.x + b.radius;
+
+            return p.left < b.right && p.top < b.bottom && p.right > b.left && p.bottom > p.top;
+        }
+
+        // CPU 패들 움직임 (간단한 AI)
+        function updateCpu() {
+            if (cpu.isStunned) return; // CPU 기절 상태면 움직이지 않음
+
+            // 현재 가장 위험한 공 (가장 가까이 있는 공)을 추적합니다.
+            let closestBall = null;
+            let minDistance = canvas.width;
+
+            balls.forEach(ball => {
+                // CPU 쪽으로 오고 있는 공만 고려
+                const distance = cpu.x - ball.x;
+                if (distance > 0 && distance < minDistance) {
+                    minDistance = distance;
+                    closestBall = ball;
+                }
+            });
+
+            if (closestBall) {
+                // 공 속도에 따라 CPU 난이도 조절 (공이 빠르면 더 잘 반응)
+                const effectiveLevel = closestBall.isFast ? CPU_FAST_LEVEL : CPU_LEVEL;
+                
+                // CPU_LEVEL 이 낮을수록 CPU가 공을 더 천천히 따라갑니다.
+                cpu.y += (closestBall.y - (cpu.y + cpu.height / 2)) * effectiveLevel;
+            } else {
+                 // 공이 없으면 중앙으로 복귀
+                 const center = (canvas.height - cpu.height) / 2;
+                 cpu.y += (center - cpu.y) * 0.05;
+            }
+            
+            // 캔버스 경계 내에 유지
+            if (cpu.y < 0) cpu.y = 0;
+            if (cpu.y + cpu.height > canvas.height) cpu.y = canvas.height - cpu.height;
+        }
+
+        // 단일 공의 움직임 및 충돌 처리
+        function processBallMovement(ball, index) {
+            // 벽 충돌 (상/하)
+            if (ball.y + ball.radius > canvas.height || ball.y - ball.radius < 0) {
+                ball.velocityY = -ball.velocityY;
+            }
+
+            // 점수 계산 (좌/우 경계)
+            if (ball.x - ball.radius < 0) {
+                // USER 득점 실점 영역
+                if (user.hasDefender) {
+                    // DEFENDER 아이템 발동
+                    user.hasDefender = false;
+                    showCanvasNotification("방패 발동! 득점 방어!", 1500);
+                    
+                    // 공을 중앙으로 반사하고 방향 전환
+                    ball.x = user.x + user.width + ball.radius * 2; // 패들 오른쪽에서 나오게 설정
+                    ball.velocityX = -ball.velocityX; // 방향 전환
+                    ball.velocityY = ball.speed * (Math.random() > 0.5 ? 1 : -1);
+                    return; // 공 제거 안 함
+                }
+                
+                // CPU 득점
+                cpu.score++;
+                if (cpu.score >= MAX_SCORE) {
+                    gameOver("CPU");
+                } else if (balls.length === 1) {
+                    // 마지막 공이었다면 resetBall 호출
+                    resetBall('CPU');
+                } else {
+                    // 공 제거 및 나머지 공으로 계속 진행
+                    balls.splice(index, 1);
+                }
+                return;
+                
+            } else if (ball.x + ball.radius > canvas.width) {
+                // CPU 득점 실점 영역 (USER 득점)
+                user.score++;
+                if (user.score >= MAX_SCORE) {
+                    gameOver("USER");
+                } else if (balls.length === 1) {
+                    resetBall('USER');
+                } else {
+                    balls.splice(index, 1);
+                }
+                return;
+            }
+
+            // 아이템 효과에 따른 속도 조절
+            let speedMultiplier = 1;
+            if (ball.isSlowed) speedMultiplier = 0.5; // BALL_SLOW
+            else if (ball.isFast) speedMultiplier = 1.5; // BALL_FAST
+
+            // 공 이동
+            ball.x += ball.velocityX * speedMultiplier;
+            ball.y += ball.velocityY * speedMultiplier;
+            
+            // 공이 닿은 패들 결정 (USER: 왼쪽, CPU: 오른쪽)
+            const player = (ball.x < canvas.width / 2) ? user : cpu;
+
+            if (collision(ball, player)) {
+                // 패들 중앙에 닿았을 때의 상대적 위치 (y 방향)
+                const collidePoint = ball.y - (player.y + player.height / 2);
+                // 정규화된 값 (-1 ~ 1)
+                const normalizedCollidePoint = collidePoint / (player.height / 2);
+                // 반사각 계산 (최대 45도)
+                const angle = normalizedCollidePoint * (Math.PI / 4);
+                
+                // x 방향 반전 및 새 속도 계산
+                const direction = (ball.x < canvas.width / 2) ? 1 : -1;
+                
+                // 속도 증가 (게임 진행에 따라 빨라짐)
+                ball.speed += 0.2; 
+                
+                ball.velocityX = direction * ball.speed * Math.cos(angle);
+                ball.velocityY = ball.speed * Math.sin(angle);
+            }
+        }
+        
+        // 아이템 스폰 함수
+        function spawnPowerUp() {
+            // 현재 활성화된 아이템이 없으면 스폰 시도
+            if (powerUps.length > 0) return; 
+
+            const types = Object.keys(POWER_UP_TYPES);
+            const typeKey = types[Math.floor(Math.random() * types.length)];
+            const config = POWER_UP_TYPES[typeKey];
+            
+            const puRadius = balls.length > 0 ? balls[0].radius * 1.5 : Math.max(7, canvas.height * 0.02);
+
+            // 아이템이 패들 근처에 스폰되지 않도록 중앙 영역에 제한
+            const minX = canvas.width / 4;
+            const maxX = 3 * canvas.width / 4 - puRadius * 2;
+            
+            const newPowerUp = {
+                x: Math.random() * (maxX - minX) + minX,
+                y: Math.random() * (canvas.height - puRadius * 2) + puRadius,
+                radius: puRadius,
+                type: config.effect,
+                color: config.color,
+                lifetime: POWER_UP_TIMEOUT,
+                config: config
+            };
+
+            powerUps.push(newPowerUp);
+        }
+
+        // 아이템 타이머 및 소멸 관리
+        function updatePowerUps(deltaTime) {
+            // 스폰 타이머
+            powerUpSpawnTimer -= deltaTime;
+            if (powerUpSpawnTimer <= 0) {
+                spawnPowerUp();
+                powerUpSpawnTimer = POWER_UP_SPAWN_INTERVAL;
+            }
+
+            // 아이템 수명 타이머 및 제거
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                powerUps[i].lifetime -= deltaTime;
+                if (powerUps[i].lifetime <= 0) {
+                    powerUps.splice(i, 1);
+                }
+            }
+            
+            // 알림 타이머
+            if (notification.duration > 0 && (performance.now() - notification.startTime) > notification.duration) {
+                notification.duration = 0; // 알림 지우기
+            }
+        }
+        
+        // 공과 아이템 충돌 처리
+        function handlePowerUpCollision() {
+            if (balls.length === 0) return;
+
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                const pu = powerUps[i];
+                
+                // 공 배열 중 하나라도 아이템과 충돌하면 획득으로 처리
+                let collidedBall = balls.find(ball => {
+                    const dx = ball.x - pu.x;
+                    const dy = ball.y - pu.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    return distance < ball.radius + pu.radius;
+                });
+
+
+                if (collidedBall) {
+                    // 충돌 발생! 아이템 획득!
+                    applyPowerUpEffect(pu.type);
+                    powerUps.splice(i, 1); // 아이템 제거
+                    // 스폰 타이머 초기화
+                    powerUpSpawnTimer = POWER_UP_SPAWN_INTERVAL;
+                    break; 
+                }
+            }
+        }
+
+        // 아이템 효과 적용
+        function applyPowerUpEffect(type) {
+            const config = Object.values(POWER_UP_TYPES).find(c => c.effect === type);
+            if (!config) return;
+
+            let effectMessage = "";
+
+            switch (type) {
+                case "PADDLE_ENLARGE":
+                    clearTimeout(user.effectTimer); // 중복 방지
+                    user.height = user.originalHeight * 1.5;
+                    effectMessage = "패들 강화! (1.5배 커짐)";
+                    
+                    user.effectTimer = setTimeout(() => {
+                        clearPowerUpEffect(type);
+                        showCanvasNotification("패들 강화 효과 종료!", 1500);
+                    }, config.duration);
+                    break;
+                    
+                case "BALL_SLOW":
+                    clearTimeout(user.effectTimer); // 중복 방지
+                    balls.forEach(b => b.isSlowed = true);
+                    balls.forEach(b => b.isFast = false); // BALL_FAST와 상호 배타적
+                    effectMessage = "슬로우 모션! (공 속도 50% 감소)";
+                    
+                    user.effectTimer = setTimeout(() => {
+                        clearPowerUpEffect(type);
+                        showCanvasNotification("슬로우 모션 효과 종료!", 1500);
+                    }, config.duration);
+                    break;
+                    
+                case "MULTI_BALL":
+                    // 기존 공의 속도/방향을 기준으로 2개의 공을 추가
+                    if (balls.length > 0) {
+                        const originalBall = balls[0]; // 첫 번째 공을 기준으로 복제
+                        const newBall1 = createBall(originalBall.speed * 0.9, originalBall.velocityX > 0 ? 1 : -1);
+                        newBall1.x = originalBall.x + originalBall.radius * 2;
+                        newBall1.y = originalBall.y - originalBall.radius * 3;
+                        newBall1.velocityY = -originalBall.velocityY * 0.9;
+                        
+                        const newBall2 = createBall(originalBall.speed * 0.9, originalBall.velocityX > 0 ? 1 : -1);
+                        newBall2.x = originalBall.x - originalBall.radius * 2;
+                        newBall2.y = originalBall.y + originalBall.radius * 3;
+                        newBall2.velocityY = originalBall.velocityY * 0.9;
+                        
+                        balls.push(newBall1, newBall2);
+                        effectMessage = `멀티볼! 공 ${balls.length}개로 증가!`;
+                    }
+                    break;
+                    
+                case "CPU_STUN":
+                    clearTimeout(cpuStunTimer); // 중복 방지
+                    cpu.isStunned = true;
+                    effectMessage = "CPU 기절! (1초간 멈춤)";
+                    
+                    cpuStunTimer = setTimeout(() => {
+                        clearPowerUpEffect(type);
+                        showCanvasNotification("CPU 기절 효과 종료!", 1000);
+                    }, config.duration);
+                    break;
+                    
+                case "BALL_FAST":
+                    // 모든 공의 속도를 즉시 높임
+                    balls.forEach(b => b.isFast = true);
+                    balls.forEach(b => b.isSlowed = false); // BALL_SLOW와 상호 배타적
+                    effectMessage = "공 가속! (속도 1.5배 증가)";
+                    // 지속 시간 없음
+                    break;
+                    
+                case "DEFENDER":
+                    user.hasDefender = true;
+                    effectMessage = "방패 획득! (1회 득점 방어)";
+                    // 지속 시간 무한 (사용 시 해제)
+                    break;
+                    
+                case "CPU_SHRINK":
+                    clearTimeout(cpu.shrinkTimer); // 중복 방지
+                    cpu.height = cpu.originalHeight * 0.5;
+                    effectMessage = "CPU 패들 축소! (5초간)";
+                    
+                    cpu.shrinkTimer = setTimeout(() => {
+                        clearPowerUpEffect(type);
+                        showCanvasNotification("CPU 패들 축소 효과 종료!", 1500);
+                    }, config.duration);
+                    break;
+            }
+            
+            // 중앙 알림 표시
+            showCanvasNotification("아이템 획득! " + effectMessage, 2000);
+        }
+
+        
+        // 캔버스 중앙 알림 표시
+        function showCanvasNotification(text, duration) {
+            notification.text = text;
+            notification.duration = duration;
+            notification.startTime = performance.now();
+        }
+
+
+        // 전체 게임 업데이트 루프
+        function update() {
+            if (!gameRunning) return;
+
+            const deltaTime = FRAME_DURATION; // 고정된 프레임 간격 사용
+            
+            // 공 업데이트 (배열을 역순으로 순회하여 안전하게 제거)
+            for (let i = balls.length - 1; i >= 0; i--) {
+                 processBallMovement(balls[i], i);
+            }
+
+            updateCpu();
+            updatePowerUps(deltaTime); 
+            handlePowerUpCollision(); 
+        }
+
+        // Drawing Functions
+        function drawRect(x, y, w, h, color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, w, h);
+        }
+
+        function drawCircle(x, y, r, color) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2, false);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawText(text, x, y, color) {
+            ctx.fillStyle = color;
+            ctx.font = `${Math.floor(canvas.height * 0.1)}px 'Jua', sans-serif`;
+            ctx.textAlign = "center";
+            ctx.fillText(text, x, y);
+        }
+
+        function drawNet() {
+            for (let i = 0; i <= canvas.height; i += 15) {
+                drawRect(net.x, net.y + i, net.width, net.height, net.color);
+            }
+        }
+
+        // 전체 게임 렌더링 루프
+        function draw() {
+            // 캔버스 지우기 (배경)
+            drawRect(0, 0, canvas.width, canvas.height, "#010409");
+
+            // 네트 그리기
+            drawNet();
+
+            // 점수판 그리기
+            drawText(user.score, canvas.width / 4, canvas.height / 5, user.color);
+            drawText(cpu.score, 3 * canvas.width / 4, canvas.height / 5, cpu.color);
+            
+            // CPU 기절 상태 표시
+            if (cpu.isStunned) {
+                ctx.fillStyle = "rgba(255, 0, 0, 0.5)";
+                ctx.fillRect(cpu.x - cpu.width, cpu.y, cpu.width * 2, cpu.height);
+                ctx.fillStyle = "WHITE";
+                ctx.font = `${Math.floor(cpu.height * 0.4)}px 'Jua', sans-serif`;
+                ctx.textAlign = "center";
+                ctx.fillText("T", cpu.x + cpu.width / 2, cpu.y + cpu.height / 2 + 5);
+            }
+
+            // 패들 그리기
+            drawRect(user.x, user.y, user.width, user.height, user.color);
+            drawRect(cpu.x, cpu.y, cpu.width, cpu.height, cpu.color);
+            
+            // USER 디펜더 그리기 (방패)
+            if (user.hasDefender) {
+                // 패들 뒤에 얇고 파란색의 방어벽을 그립니다.
+                const defenseWidth = user.width / 2;
+                const defenseX = user.x + user.width + 1; // 패들 바로 옆
+                drawRect(defenseX, 0, defenseWidth, canvas.height, "rgba(0, 191, 255, 0.2)"); // 반투명 파랑
+                
+                // 방패 아이콘
+                ctx.fillStyle = "BLUE";
+                ctx.font = `${Math.floor(canvas.height * 0.04)}px 'Jua', sans-serif`;
+                ctx.textAlign = "center";
+                ctx.fillText("🛡️", defenseX + defenseWidth / 2, canvas.height / 2 + 5);
+            }
+
+
+            // 아이템 그리기
+            powerUps.forEach(pu => {
+                drawCircle(pu.x, pu.y, pu.radius, pu.color);
+                
+                // 아이템 심볼 (E, S, M, T, F, D, G)
+                ctx.fillStyle = "#0d1117";
+                ctx.font = `${pu.radius * 1.2}px 'Jua', sans-serif`;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(pu.config.symbol, pu.x, pu.y + 2); 
+            });
+
+
+            // 공 그리기 (배열 반복)
+            balls.forEach(ball => {
+                let ballColor = ball.color;
+                if (ball.isSlowed) ballColor = "MAGENTA";
+                else if (ball.isFast) ballColor = "ORANGE";
+
+                drawCircle(ball.x, ball.y, ball.radius, ballColor);
+            });
+            
+            // 게임이 멈췄을 때 시작 메시지 표시
+            if (!gameRunning) {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+                ctx.font = `${Math.floor(canvas.height * 0.05)}px 'Jua', sans-serif`;
+                ctx.textAlign = "center";
+                ctx.fillText("캔버스 클릭/터치로 시작", canvas.width / 2, canvas.height / 2 + 50);
+            }
+            
+            // 캔버스 중앙 알림 표시 (아이템 획득 등)
+            if (notification.duration > 0) {
+                ctx.fillStyle = "#ffcc00";
+                ctx.font = `${Math.floor(canvas.height * 0.04)}px 'Jua', sans-serif`;
+                ctx.textAlign = "center";
+                ctx.fillText(notification.text, canvas.width / 2, canvas.height / 2);
+            }
+        }
+
+        // 메인 게임 루프 (Frame rate limiting)
+        function loop(currentTime) {
+            animationFrameId = requestAnimationFrame(loop);
+            
+            const deltaTime = currentTime - lastTime;
+            if (deltaTime < FRAME_DURATION) return;
+            lastTime = currentTime - (deltaTime % FRAME_DURATION);
+
+            // 업데이트 및 렌더링
+            update();
+            draw();
+        }
+
+        // 게임 오버 처리
+        function gameOver(winner) {
+            cancelAnimationFrame(animationFrameId);
+            gameRunning = false;
+            
+            // 게임 오버 시에도 모든 효과 초기화
+            clearTimeout(user.effectTimer);
+            user.effectTimer = null;
+            clearPowerUpEffect("PADDLE_ENLARGE");
+            clearPowerUpEffect("BALL_SLOW");
+            
+            clearTimeout(cpu.shrinkTimer);
+            cpu.shrinkTimer = null;
+            clearPowerUpEffect("CPU_SHRINK");
+
+            clearTimeout(cpuStunTimer);
+            cpu.isStunned = false;
+            user.hasDefender = false; // 디펜더 초기화
+            clearPowerUpEffect("BALL_FAST"); // 공 가속 초기화
+            
+            powerUps = [];
+            notification.duration = 0; 
+            
+            const title = winner === 'USER' ? "🎉 승리! 🎉" : "😢 패배 😢";
+            const message = winner === 'USER' ? 
+                            `축하합니다! 최종 점수 ${user.score}:${cpu.score}로 승리했습니다!` : 
+                            `아쉽습니다. 최종 점수 ${user.score}:${cpu.score}로 패배했습니다.`;
+            
+            showGameMessage(title, message, true);
+        }
+        
+        // 메시지 박스 표시 함수 (점수 획득, 게임 오버 시 사용)
+        function showGameMessage(title, message, isGameOver) {
+            messageTitle.textContent = title;
+            messageText.textContent = message;
+            messageBox.classList.add('visible');
+            
+            // 게임 오버 상태가 아닐 때 닫기 버튼 이벤트 재정의
+            if (!isGameOver) {
+                 closeMessageButton.onclick = () => {
+                    messageBox.classList.remove('visible');
+                };
+            } else {
+                // 게임 오버 상태일 때는 재시작 버튼의 역할
+                 closeMessageButton.onclick = () => {
+                    messageBox.classList.remove('visible');
+                    resetGame(); // 게임 오버 시 바로 재시작
+                };
+            }
+        }
+        
+        // 게임 초기화
+        function resetGame() {
+            initGameObjects(); // 점수와 위치 모두 초기화
+            gameRunning = false;
+            draw(); // 초기 화면 렌더링
+        }
+
+
+        // 이벤트 리스너
+
+        // 마우스/터치 입력 처리 (USER 패들 움직임)
+        function movePaddle(evt) {
+            if (!gameRunning) return;
+
+            const rect = canvas.getBoundingClientRect();
+            let clientY;
+
+            if (evt.touches && evt.touches.length > 0) {
+                // 터치 이벤트
+                clientY = evt.touches[0].clientY;
+                evt.preventDefault(); // 터치 스크롤 방지
+            } else if (evt.clientY) {
+                // 마우스 이벤트
+                clientY = evt.clientY;
+            } else {
+                return;
+            }
+
+            // 마우스/터치의 y 위치를 캔버스 좌표계로 변환
+            const scaleY = canvas.height / rect.height;
+            const yPos = (clientY - rect.top) * scaleY;
+
+            // 패들의 중앙이 마우스 위치를 따라가도록 설정
+            user.y = yPos - user.height / 2;
+
+            // 캔버스 경계 내에 패들 유지
+            if (user.y < 0) user.y = 0;
+            if (user.y + user.height > canvas.height) user.y = canvas.height - user.height;
+        }
+
+        canvas.addEventListener("mousemove", movePaddle);
+        canvas.addEventListener("touchmove", movePaddle);
+        
+        // 게임 시작/재시작 버튼 클릭
+        document.getElementById('startButton').addEventListener('click', () => {
+            if (gameRunning) {
+                // 강제 종료 및 재시작
+                cancelAnimationFrame(animationFrameId);
+                resetGame();
+                startGame();
+            } else {
+                // 최초 시작 또는 점수 후 재시작
+                startGame();
+            }
+        });
+
+        // 캔버스 클릭/터치로 시작
+        canvas.addEventListener('click', () => {
+            if (!gameRunning) {
+                startGame();
+            }
+        });
+        canvas.addEventListener('touchend', (evt) => {
+            if (!gameRunning) {
+                startGame();
+                evt.preventDefault(); // 모바일에서 터치 후 줌인/줌아웃 방지
+            }
+        });
+
+
+        // 게임 시작 함수
+        function startGame() {
+            if (gameRunning) return; // 이미 실행 중이면 무시
+            
+            // 메시지 박스가 열려있으면 닫기
+            messageBox.classList.remove('visible');
+            
+            // 점수가 0이 아니면 게임 오버 후 재시작으로 간주
+            if (user.score >= MAX_SCORE || cpu.score >= MAX_SCORE) {
+                resetGame();
+            }
+            
+            // 공이 0개라면 새 공 생성
+            if (balls.length === 0) {
+                 const initialSpeed = Math.max(4, canvas.width * 0.006);
+                 balls = [createBall(initialSpeed, Math.random() > 0.5 ? 1 : -1)];
+            }
+            
+            gameRunning = true;
+            if (!animationFrameId) {
+                 loop(0); // 루프 시작
+            }
+        }
+
+        // 윈도우 로드 시 초기화 및 리사이즈
+        window.onload = function() {
+            // 초기 리사이즈 및 게임 요소 초기화
+            resizeCanvas(); 
+            // 캔버스 중앙에 시작 메시지 렌더링
+            draw(); 
+            
+            // 첫 시작 메시지
+            showGameMessage(
+                "게임 준비 완료 - 7가지 아이템 추가!",
+                `먼저 ${MAX_SCORE}점을 획득하면 승리합니다. 아이템을 획득하여 CPU를 물리치세요!
+                
+                [E: 패들 강화] [S: 슬로우] [M: 멀티볼] [T: CPU 기절]
+                [F: 공 가속] [D: 방패] [G: CPU 축소]`,
+                false
+            );
+        };
+        
+        // 윈도우 크기 변경 시 캔버스 크기 조정
+        window.addEventListener('resize', resizeCanvas);
+        
+    </script>
+</body>
+</html>
